@@ -10,12 +10,16 @@ from typing import Any, Optional
 
 import httpx
 
+from prompt_crafting.utils.logging import logger
+
 # Cost per 1K tokens by provider/model (input, output).
 _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
     "anthropic": {
-        "claude-sonnet-4-20250514": (0.003, 0.015),
-        "claude-opus-4-20250514": (0.015, 0.075),
-        "claude-haiku-35-20241022": (0.00025, 0.00125),
+        "claude-opus-5-5": (0.004, 0.020),
+        "claude-sonnet-5-5": (0.002, 0.010),
+        "claude-sonnet-4-6": (0.003, 0.015),
+        "claude-opus-4-6": (0.005, 0.025),
+        "claude-haiku-4-5": (0.001, 0.005),
     },
     "openai": {
         "gpt-4": (0.03, 0.06),
@@ -26,6 +30,20 @@ _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
 
 _DEFAULT_TIMEOUT: float = float(os.getenv("LLM_TIMEOUT", "30"))
 _MAX_RETRIES: int = 3
+
+# Smaller Claude model to try when the requested one is unavailable.
+# Set ANTHROPIC_FALLBACK_MODEL to "" to turn the fallback off.
+_DEFAULT_FALLBACK_MODEL: str = "claude-sonnet-5-5"
+
+# Statuses that mean the model can't serve the request right now (or at
+# all), so a different model may succeed: model not found, rate limited,
+# server errors and 529 overloaded.
+_FALLBACK_STATUSES: frozenset[int] = frozenset({404, 429, 500, 502, 503, 529})
+
+
+def _fallback_model() -> str:
+    """Return the configured Anthropic fallback model ("" disables it)."""
+    return os.getenv("ANTHROPIC_FALLBACK_MODEL", _DEFAULT_FALLBACK_MODEL)
 
 
 @dataclass
@@ -105,7 +123,7 @@ class LLMClient:
         self,
         prompt: str,
         provider: str = "anthropic",
-        model: str = "claude-sonnet-4-20250514",
+        model: str = "claude-opus-5-5",
         max_tokens: int = 4096,
         temperature: float = 0.7,
     ) -> LLMResponse:
@@ -118,7 +136,8 @@ class LLMClient:
             provider: LLM provider ("anthropic" or "openai").
             model: Specific model identifier.
             max_tokens: Maximum tokens in the response.
-            temperature: Sampling temperature.
+            temperature: Sampling temperature. Sent to OpenAI only;
+                current Claude models reject sampling parameters.
 
         Returns:
             LLMResponse with text, token counts, and cost.
@@ -128,8 +147,8 @@ class LLMClient:
             ValueError: If the provider is unsupported.
         """
         if provider == "anthropic":
-            return await self._call_anthropic(
-                prompt, model, max_tokens, temperature
+            return await self._call_anthropic_with_fallback(
+                prompt, model, max_tokens
             )
         elif provider == "openai":
             return await self._call_openai(
@@ -138,23 +157,72 @@ class LLMClient:
         else:
             raise ValueError(f"Unsupported LLM provider: {provider}")
 
+    async def _call_anthropic_with_fallback(
+        self,
+        prompt: str,
+        model: str,
+        max_tokens: int,
+    ) -> LLMResponse:
+        """Call Anthropic, retrying once on the fallback model.
+
+        The fallback runs only after the primary model's own retries are
+        used up and the last error is one in _FALLBACK_STATUSES. The
+        returned LLMResponse names the model that actually answered, so
+        cost and execution records stay accurate.
+
+        Args:
+            prompt: The prompt text.
+            model: Requested Anthropic model identifier.
+            max_tokens: Maximum response tokens.
+
+        Returns:
+            LLMResponse from whichever model answered.
+
+        Raises:
+            httpx.HTTPStatusError: If both models fail, or the error is
+                not one the fallback covers.
+        """
+        try:
+            return await self._call_anthropic(prompt, model, max_tokens)
+        except httpx.HTTPStatusError as exc:
+            fallback = _fallback_model()
+            status = exc.response.status_code
+            if (
+                not fallback
+                or fallback == model
+                or status not in _FALLBACK_STATUSES
+            ):
+                raise
+            logger.warning(
+                "Anthropic model %s failed with HTTP %s; "
+                "falling back to %s",
+                model,
+                status,
+                fallback,
+            )
+            return await self._call_anthropic(prompt, fallback, max_tokens)
+
     async def _call_anthropic(
         self,
         prompt: str,
         model: str,
         max_tokens: int,
-        temperature: float,
     ) -> LLMResponse:
         """Call the Anthropic Messages API.
+
+        No temperature is sent: Claude Opus 5 and other current models
+        return a 400 error for sampling parameters.
 
         Args:
             prompt: The prompt text.
             model: Anthropic model identifier.
             max_tokens: Maximum response tokens.
-            temperature: Sampling temperature.
 
         Returns:
             LLMResponse from the Anthropic API.
+
+        Raises:
+            ValueError: If the model declines the request (refusal).
         """
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
         url = "https://api.anthropic.com/v1/messages"
@@ -166,11 +234,18 @@ class LLMClient:
         payload: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,
-            "temperature": temperature,
             "messages": [{"role": "user", "content": prompt}],
         }
         data = await self._request_with_retry(url, headers, payload)
-        text = data.get("content", [{}])[0].get("text", "")
+        if data.get("stop_reason") == "refusal":
+            raise ValueError(f"Anthropic model {model} declined the request")
+        # Thinking blocks come before the answer, so join the text blocks
+        # rather than reading content[0].
+        text = "".join(
+            block.get("text", "")
+            for block in data.get("content", [])
+            if block.get("type") == "text"
+        )
         usage = data.get("usage", {})
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)

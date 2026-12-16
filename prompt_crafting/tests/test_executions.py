@@ -18,7 +18,7 @@ async def test_execute_prompt_not_found(client: AsyncClient) -> None:
         json={
             "input_data": {"name": "test"},
             "llm_provider": "anthropic",
-            "model_name": "claude-sonnet-4-20250514",
+            "model_name": "claude-opus-5-5",
         },
     )
     assert response.status_code == 404
@@ -49,7 +49,7 @@ async def test_execute_rejects_unauthorized_target(
                 "input_data": {"target": "evil.com"},
                 "target_domain": "evil.com",
                 "llm_provider": "anthropic",
-                "model_name": "claude-sonnet-4-20250514",
+                "model_name": "claude-opus-5-5",
             },
         )
     assert response.status_code == 400
@@ -73,7 +73,7 @@ async def test_execute_prompt_success(
             total_tokens=150,
             cost_usd=0.001,
             provider="anthropic",
-            model="claude-sonnet-4-20250514",
+            model="claude-opus-5-5",
         )
     )
 
@@ -93,7 +93,7 @@ async def test_execute_prompt_success(
         json={
             "input_data": {"name": "World"},
             "llm_provider": "anthropic",
-            "model_name": "claude-sonnet-4-20250514",
+            "model_name": "claude-opus-5-5",
         },
     )
     assert response.status_code == 200
@@ -119,7 +119,7 @@ async def test_execute_security_prompt_creates_audit_log(
             total_tokens=300,
             cost_usd=0.003,
             provider="anthropic",
-            model="claude-sonnet-4-20250514",
+            model="claude-opus-5-5",
         )
     )
 
@@ -143,7 +143,7 @@ async def test_execute_security_prompt_creates_audit_log(
                 "input_data": {"target": "example.com"},
                 "target_domain": "example.com",
                 "llm_provider": "anthropic",
-                "model_name": "claude-sonnet-4-20250514",
+                "model_name": "claude-opus-5-5",
             },
         )
     assert response.status_code == 200

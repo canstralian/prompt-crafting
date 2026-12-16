@@ -16,14 +16,14 @@ class ExecutionRequest(BaseModel):
     Attributes:
         input_data: Dictionary of template variable values.
         llm_provider: LLM provider name (default: anthropic).
-        model_name: Model identifier (default: claude-sonnet-4-20250514).
+        model_name: Model identifier (default: claude-opus-5-5).
         target_domain: Optional target domain for security prompts.
     """
 
     input_data: dict[str, Any]
     llm_provider: str = Field(default="anthropic", max_length=50)
     model_name: str = Field(
-        default="claude-sonnet-4-20250514", max_length=100
+        default="claude-opus-5-5", max_length=100
     )
     target_domain: Optional[str] = None
 
