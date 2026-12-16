@@ -4,12 +4,34 @@ Covers cost calculation, provider validation, and response parsing.
 All API calls are mocked — no real LLM requests.
 """
 
+import httpx
 import pytest
 
 from prompt_crafting.api.services.llm_client import (
     LLMClient,
+    LLMResponse,
     calculate_cost,
 )
+
+
+def _status_error(status: int) -> httpx.HTTPStatusError:
+    """Build an HTTPStatusError with the given status code."""
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError("error", request=request, response=response)
+
+
+def _fake_response(model: str) -> LLMResponse:
+    """Build a minimal successful LLMResponse for the given model."""
+    return LLMResponse(
+        text="ok",
+        input_tokens=1,
+        output_tokens=1,
+        total_tokens=2,
+        cost_usd=0.0,
+        provider="anthropic",
+        model=model,
+    )
 
 
 class TestCalculateCost:
@@ -65,3 +87,69 @@ class TestLLMClient:
         """Client can be closed without error."""
         client = LLMClient(timeout=5.0)
         await client.close()
+
+
+class TestAnthropicFallback:
+    """Tests for falling back to a smaller Claude model."""
+
+    @pytest.mark.asyncio
+    async def test_falls_back_on_overload(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 529 on the primary model retries on the fallback model."""
+        monkeypatch.delenv("ANTHROPIC_FALLBACK_MODEL", raising=False)
+        calls: list[str] = []
+
+        async def fake_call(
+            self: LLMClient, prompt: str, model: str, max_tokens: int
+        ) -> LLMResponse:
+            calls.append(model)
+            if model == "claude-opus-5":
+                raise _status_error(529)
+            return _fake_response(model)
+
+        monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
+        client = LLMClient()
+        result = await client.generate(prompt="hi", model="claude-opus-5")
+        await client.close()
+        assert calls == ["claude-opus-5", "claude-sonnet-5-5"]
+        assert result.model == "claude-sonnet-5-5"
+
+    @pytest.mark.asyncio
+    async def test_no_fallback_on_bad_request(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 400 is the caller's error, so it is raised, not retried."""
+        monkeypatch.delenv("ANTHROPIC_FALLBACK_MODEL", raising=False)
+
+        async def fake_call(
+            self: LLMClient, prompt: str, model: str, max_tokens: int
+        ) -> LLMResponse:
+            raise _status_error(400)
+
+        monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
+        client = LLMClient()
+        with pytest.raises(httpx.HTTPStatusError):
+            await client.generate(prompt="hi", model="claude-opus-5")
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_fallback_can_be_disabled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An empty ANTHROPIC_FALLBACK_MODEL turns the fallback off."""
+        monkeypatch.setenv("ANTHROPIC_FALLBACK_MODEL", "")
+        calls: list[str] = []
+
+        async def fake_call(
+            self: LLMClient, prompt: str, model: str, max_tokens: int
+        ) -> LLMResponse:
+            calls.append(model)
+            raise _status_error(529)
+
+        monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
+        client = LLMClient()
+        with pytest.raises(httpx.HTTPStatusError):
+            await client.generate(prompt="hi", model="claude-opus-5")
+        await client.close()
+        assert calls == ["claude-opus-5"]

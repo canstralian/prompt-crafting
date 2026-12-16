@@ -10,10 +10,13 @@ from typing import Any, Optional
 
 import httpx
 
+from prompt_crafting.utils.logging import logger
+
 # Cost per 1K tokens by provider/model (input, output).
 _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
     "anthropic": {
         "claude-opus-5": (0.005, 0.025),
+        "claude-sonnet-5-5": (0.002, 0.010),
         "claude-sonnet-4-6": (0.003, 0.015),
         "claude-opus-4-6": (0.005, 0.025),
         "claude-haiku-4-5": (0.001, 0.005),
@@ -27,6 +30,20 @@ _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
 
 _DEFAULT_TIMEOUT: float = float(os.getenv("LLM_TIMEOUT", "30"))
 _MAX_RETRIES: int = 3
+
+# Smaller Claude model to try when the requested one is unavailable.
+# Set ANTHROPIC_FALLBACK_MODEL to "" to turn the fallback off.
+_DEFAULT_FALLBACK_MODEL: str = "claude-sonnet-5-5"
+
+# Statuses that mean the model can't serve the request right now (or at
+# all), so a different model may succeed: model not found, rate limited,
+# server errors and 529 overloaded.
+_FALLBACK_STATUSES: frozenset[int] = frozenset({404, 429, 500, 502, 503, 529})
+
+
+def _fallback_model() -> str:
+    """Return the configured Anthropic fallback model ("" disables it)."""
+    return os.getenv("ANTHROPIC_FALLBACK_MODEL", _DEFAULT_FALLBACK_MODEL)
 
 
 @dataclass
@@ -130,13 +147,60 @@ class LLMClient:
             ValueError: If the provider is unsupported.
         """
         if provider == "anthropic":
-            return await self._call_anthropic(prompt, model, max_tokens)
+            return await self._call_anthropic_with_fallback(
+                prompt, model, max_tokens
+            )
         elif provider == "openai":
             return await self._call_openai(
                 prompt, model, max_tokens, temperature
             )
         else:
             raise ValueError(f"Unsupported LLM provider: {provider}")
+
+    async def _call_anthropic_with_fallback(
+        self,
+        prompt: str,
+        model: str,
+        max_tokens: int,
+    ) -> LLMResponse:
+        """Call Anthropic, retrying once on the fallback model.
+
+        The fallback runs only after the primary model's own retries are
+        used up and the last error is one in _FALLBACK_STATUSES. The
+        returned LLMResponse names the model that actually answered, so
+        cost and execution records stay accurate.
+
+        Args:
+            prompt: The prompt text.
+            model: Requested Anthropic model identifier.
+            max_tokens: Maximum response tokens.
+
+        Returns:
+            LLMResponse from whichever model answered.
+
+        Raises:
+            httpx.HTTPStatusError: If both models fail, or the error is
+                not one the fallback covers.
+        """
+        try:
+            return await self._call_anthropic(prompt, model, max_tokens)
+        except httpx.HTTPStatusError as exc:
+            fallback = _fallback_model()
+            status = exc.response.status_code
+            if (
+                not fallback
+                or fallback == model
+                or status not in _FALLBACK_STATUSES
+            ):
+                raise
+            logger.warning(
+                "Anthropic model %s failed with HTTP %s; "
+                "falling back to %s",
+                model,
+                status,
+                fallback,
+            )
+            return await self._call_anthropic(prompt, fallback, max_tokens)
 
     async def _call_anthropic(
         self,
