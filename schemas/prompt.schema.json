@@ -286,7 +286,7 @@
         },
         "name": {
           "type": "string",
-          "description": "Model name (e.g., 'gpt-4', 'claude-opus-5')."
+          "description": "Model name (e.g., 'gpt-4', 'claude-opus-5-5')."
         },
         "temperature": {
           "type": "number",

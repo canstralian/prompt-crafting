@@ -37,13 +37,18 @@ def _fake_response(model: str) -> LLMResponse:
 class TestCalculateCost:
     """Tests for per-provider token cost calculation."""
 
-    def test_anthropic_sonnet_cost(self) -> None:
-        """Anthropic claude-opus-5 cost is calculated correctly."""
+    @pytest.mark.parametrize(
+        ("input_tokens", "output_tokens", "expected"),
+        [(1_000, 0, 0.004), (0, 1_000, 0.020), (1_000, 500, 0.014)],
+    )
+    def test_anthropic_opus_5_5_cost(
+        self, input_tokens: int, output_tokens: int, expected: float
+    ) -> None:
+        """Check the published Opus 5.5 input and output rates."""
         cost = calculate_cost(
-            "anthropic", "claude-opus-5", 1000, 500
+            "anthropic", "claude-opus-5-5", input_tokens, output_tokens
         )
-        # 1000/1000 * 0.003 + 500/1000 * 0.015 = 0.003 + 0.0075 = 0.0105
-        assert abs(cost - 0.0105) < 1e-6
+        assert cost == pytest.approx(expected)
 
     def test_openai_gpt4_cost(self) -> None:
         """OpenAI gpt-4 cost is calculated correctly."""
@@ -64,7 +69,7 @@ class TestCalculateCost:
     def test_zero_tokens_returns_zero(self) -> None:
         """Zero tokens returns zero cost."""
         cost = calculate_cost(
-            "anthropic", "claude-opus-5", 0, 0
+            "anthropic", "claude-opus-5-5", 0, 0
         )
         assert cost == 0.0
 
@@ -104,15 +109,15 @@ class TestAnthropicFallback:
             self: LLMClient, prompt: str, model: str, max_tokens: int
         ) -> LLMResponse:
             calls.append(model)
-            if model == "claude-opus-5":
+            if model == "claude-opus-5-5":
                 raise _status_error(529)
             return _fake_response(model)
 
         monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
         client = LLMClient()
-        result = await client.generate(prompt="hi", model="claude-opus-5")
+        result = await client.generate(prompt="hi", model="claude-opus-5-5")
         await client.close()
-        assert calls == ["claude-opus-5", "claude-sonnet-5-5"]
+        assert calls == ["claude-opus-5-5", "claude-sonnet-5-5"]
         assert result.model == "claude-sonnet-5-5"
 
     @pytest.mark.asyncio
@@ -130,7 +135,7 @@ class TestAnthropicFallback:
         monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
         client = LLMClient()
         with pytest.raises(httpx.HTTPStatusError):
-            await client.generate(prompt="hi", model="claude-opus-5")
+            await client.generate(prompt="hi", model="claude-opus-5-5")
         await client.close()
 
     @pytest.mark.asyncio
@@ -150,6 +155,6 @@ class TestAnthropicFallback:
         monkeypatch.setattr(LLMClient, "_call_anthropic", fake_call)
         client = LLMClient()
         with pytest.raises(httpx.HTTPStatusError):
-            await client.generate(prompt="hi", model="claude-opus-5")
+            await client.generate(prompt="hi", model="claude-opus-5-5")
         await client.close()
-        assert calls == ["claude-opus-5"]
+        assert calls == ["claude-opus-5-5"]

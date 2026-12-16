@@ -53,7 +53,7 @@ const full = {
   },
   model: {
     provider: "anthropic",
-    name: "claude-opus-5",
+    name: "claude-opus-5-5",
     temperature: 0.2,
     max_tokens: 4096,
   },

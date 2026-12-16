@@ -73,7 +73,7 @@ class OpenAIProvider(LLMProvider):
 class AnthropicProvider(LLMProvider):
     """Anthropic API provider."""
 
-    def __init__(self, model: str = "claude-opus-5"):
+    def __init__(self, model: str = "claude-opus-5-5"):
         super().__init__(model)
         try:
             import anthropic
@@ -110,7 +110,7 @@ def get_provider(name: str, model: Optional[str] = None) -> LLMProvider:
     """Factory function to create the appropriate provider."""
     providers = {
         "openai": lambda: OpenAIProvider(model or "gpt-4"),
-        "anthropic": lambda: AnthropicProvider(model or "claude-opus-5"),
+        "anthropic": lambda: AnthropicProvider(model or "claude-opus-5-5"),
         "mock": lambda: MockProvider(model or "mock"),
     }
 

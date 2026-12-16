@@ -15,7 +15,7 @@ from prompt_crafting.utils.logging import logger
 # Cost per 1K tokens by provider/model (input, output).
 _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
     "anthropic": {
-        "claude-opus-5": (0.005, 0.025),
+        "claude-opus-5-5": (0.004, 0.020),
         "claude-sonnet-5-5": (0.002, 0.010),
         "claude-sonnet-4-6": (0.003, 0.015),
         "claude-opus-4-6": (0.005, 0.025),
@@ -123,7 +123,7 @@ class LLMClient:
         self,
         prompt: str,
         provider: str = "anthropic",
-        model: str = "claude-opus-5",
+        model: str = "claude-opus-5-5",
         max_tokens: int = 4096,
         temperature: float = 0.7,
     ) -> LLMResponse:
