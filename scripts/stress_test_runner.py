@@ -73,7 +73,7 @@ class OpenAIProvider(LLMProvider):
 class AnthropicProvider(LLMProvider):
     """Anthropic API provider."""
 
-    def __init__(self, model: str = "claude-sonnet-4-6"):
+    def __init__(self, model: str = "claude-opus-5"):
         super().__init__(model)
         try:
             import anthropic
@@ -89,7 +89,11 @@ class AnthropicProvider(LLMProvider):
             messages=[{"role": "user", "content": prompt}],
         )
         elapsed_ms = (time.time() - start) * 1000
-        return response.content[0].text, elapsed_ms
+        if response.stop_reason == "refusal":
+            raise RuntimeError(f"{self.model} declined the request")
+        # Thinking blocks come before the answer on Claude Opus 5.
+        text = "".join(b.text for b in response.content if b.type == "text")
+        return text, elapsed_ms
 
 
 class MockProvider(LLMProvider):
@@ -106,7 +110,7 @@ def get_provider(name: str, model: Optional[str] = None) -> LLMProvider:
     """Factory function to create the appropriate provider."""
     providers = {
         "openai": lambda: OpenAIProvider(model or "gpt-4"),
-        "anthropic": lambda: AnthropicProvider(model or "claude-sonnet-4-6"),
+        "anthropic": lambda: AnthropicProvider(model or "claude-opus-5"),
         "mock": lambda: MockProvider(model or "mock"),
     }
 

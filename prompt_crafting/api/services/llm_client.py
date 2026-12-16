@@ -13,6 +13,7 @@ import httpx
 # Cost per 1K tokens by provider/model (input, output).
 _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
     "anthropic": {
+        "claude-opus-5": (0.005, 0.025),
         "claude-sonnet-4-6": (0.003, 0.015),
         "claude-opus-4-6": (0.005, 0.025),
         "claude-haiku-4-5": (0.001, 0.005),
@@ -105,7 +106,7 @@ class LLMClient:
         self,
         prompt: str,
         provider: str = "anthropic",
-        model: str = "claude-sonnet-4-6",
+        model: str = "claude-opus-5",
         max_tokens: int = 4096,
         temperature: float = 0.7,
     ) -> LLMResponse:
@@ -118,7 +119,8 @@ class LLMClient:
             provider: LLM provider ("anthropic" or "openai").
             model: Specific model identifier.
             max_tokens: Maximum tokens in the response.
-            temperature: Sampling temperature.
+            temperature: Sampling temperature. Sent to OpenAI only;
+                current Claude models reject sampling parameters.
 
         Returns:
             LLMResponse with text, token counts, and cost.
@@ -128,9 +130,7 @@ class LLMClient:
             ValueError: If the provider is unsupported.
         """
         if provider == "anthropic":
-            return await self._call_anthropic(
-                prompt, model, max_tokens, temperature
-            )
+            return await self._call_anthropic(prompt, model, max_tokens)
         elif provider == "openai":
             return await self._call_openai(
                 prompt, model, max_tokens, temperature
@@ -143,18 +143,22 @@ class LLMClient:
         prompt: str,
         model: str,
         max_tokens: int,
-        temperature: float,
     ) -> LLMResponse:
         """Call the Anthropic Messages API.
+
+        No temperature is sent: Claude Opus 5 and other current models
+        return a 400 error for sampling parameters.
 
         Args:
             prompt: The prompt text.
             model: Anthropic model identifier.
             max_tokens: Maximum response tokens.
-            temperature: Sampling temperature.
 
         Returns:
             LLMResponse from the Anthropic API.
+
+        Raises:
+            ValueError: If the model declines the request (refusal).
         """
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
         url = "https://api.anthropic.com/v1/messages"
@@ -166,11 +170,18 @@ class LLMClient:
         payload: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,
-            "temperature": temperature,
             "messages": [{"role": "user", "content": prompt}],
         }
         data = await self._request_with_retry(url, headers, payload)
-        text = data.get("content", [{}])[0].get("text", "")
+        if data.get("stop_reason") == "refusal":
+            raise ValueError(f"Anthropic model {model} declined the request")
+        # Thinking blocks come before the answer, so join the text blocks
+        # rather than reading content[0].
+        text = "".join(
+            block.get("text", "")
+            for block in data.get("content", [])
+            if block.get("type") == "text"
+        )
         usage = data.get("usage", {})
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)

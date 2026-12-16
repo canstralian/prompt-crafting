@@ -16,9 +16,9 @@ class TestCalculateCost:
     """Tests for per-provider token cost calculation."""
 
     def test_anthropic_sonnet_cost(self) -> None:
-        """Anthropic claude-sonnet-4-6 cost is calculated correctly."""
+        """Anthropic claude-opus-5 cost is calculated correctly."""
         cost = calculate_cost(
-            "anthropic", "claude-sonnet-4-6", 1000, 500
+            "anthropic", "claude-opus-5", 1000, 500
         )
         # 1000/1000 * 0.003 + 500/1000 * 0.015 = 0.003 + 0.0075 = 0.0105
         assert abs(cost - 0.0105) < 1e-6
@@ -42,7 +42,7 @@ class TestCalculateCost:
     def test_zero_tokens_returns_zero(self) -> None:
         """Zero tokens returns zero cost."""
         cost = calculate_cost(
-            "anthropic", "claude-sonnet-4-6", 0, 0
+            "anthropic", "claude-opus-5", 0, 0
         )
         assert cost == 0.0
 
