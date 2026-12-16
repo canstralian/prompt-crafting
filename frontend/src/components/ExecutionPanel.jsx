@@ -18,7 +18,7 @@ import api from "../services/api";
 export default function ExecutionPanel({ prompt, onExecutionComplete }) {
   const [inputData, setInputData] = useState({});
   const [provider, setProvider] = useState("anthropic");
-  const [model, setModel] = useState("claude-sonnet-4-20250514");
+  const [model, setModel] = useState("claude-sonnet-4-6");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);

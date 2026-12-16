@@ -103,7 +103,7 @@ def mock_llm_client() -> MagicMock:
             total_tokens=150,
             cost_usd=0.001,
             provider="anthropic",
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-4-6",
         )
     )
     return mock

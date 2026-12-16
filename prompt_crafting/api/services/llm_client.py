@@ -13,9 +13,9 @@ import httpx
 # Cost per 1K tokens by provider/model (input, output).
 _COST_TABLE: dict[str, dict[str, tuple[float, float]]] = {
     "anthropic": {
-        "claude-sonnet-4-20250514": (0.003, 0.015),
-        "claude-opus-4-20250514": (0.015, 0.075),
-        "claude-haiku-35-20241022": (0.00025, 0.00125),
+        "claude-sonnet-4-6": (0.003, 0.015),
+        "claude-opus-4-6": (0.005, 0.025),
+        "claude-haiku-4-5": (0.001, 0.005),
     },
     "openai": {
         "gpt-4": (0.03, 0.06),
@@ -105,7 +105,7 @@ class LLMClient:
         self,
         prompt: str,
         provider: str = "anthropic",
-        model: str = "claude-sonnet-4-20250514",
+        model: str = "claude-sonnet-4-6",
         max_tokens: int = 4096,
         temperature: float = 0.7,
     ) -> LLMResponse:
